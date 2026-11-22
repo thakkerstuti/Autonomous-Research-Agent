@@ -19,12 +19,12 @@ import { CitationChip } from "@/components/research/report-body";
 import { VoiceQuestion } from "@/components/research/voice-question";
 import { VoiceBar } from "@/components/research/voice-bar";
 import { useVoiceBar, type BarControls, type BarMode } from "@/lib/voice-bar";
-import { speak, voiceSupported } from "@/lib/voice";
+import { listen, speak, voiceSupported } from "@/lib/voice";
 import { ThinkingMark } from "@/components/research/thinking-mark";
 import { ApiError } from "@/lib/api-error";
 import type { ViewEvidence } from "@/lib/research-view";
 import {
-  ANSWER_MAX, FINISH_THOUGHT_MS, spokenFeedback, voiceIntent, createAutosaver, firstQuestionIndex, getReflection, idleTimeoutMs, isMidThought, isOpen,
+  ANSWER_MAX, FINISH_THOUGHT_MS, spokenFeedback, userWords, voiceIntent, createAutosaver, firstQuestionIndex, getReflection, idleTimeoutMs, isMidThought, isOpen,
   nextQuestionIndex,
   pauseReflection, requestFeedback, requestNextBatch, resumeReflection, saveAnswer, shouldRequestNextBatch,
   type Autosaver, type QuestionKind, type Reflection, type ReflectionTarget, type SaveState,
@@ -232,7 +232,16 @@ export function ThinkWhileYouWait({
     setSayingFeedback(true);
     const speech = speak(text, { onWord: () => flare(0.45) });
     feedbackSpeech.current = speech;
+    // "stop", "enough", "bas"… (or Escape) while it speaks: silence at once
+    const hush = () => speech.cancel();
+    const heard = voiceRef.current
+      ? listen({ onHeard: (t) => { if (voiceIntent(userWords(t, text), { live: true }) === "stop") hush(); }, onDone: () => undefined, onError: () => undefined })
+      : null;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") hush(); };
+    window.addEventListener("keydown", onKey);
     speech.done.catch(() => undefined).finally(() => {
+      heard?.abort();
+      window.removeEventListener("keydown", onKey);
       if (feedbackSpeech.current === speech) setSayingFeedback(false);
     });
   }, [flare]);

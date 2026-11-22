@@ -198,6 +198,9 @@ const STRONG_STOP = new RegExp([
 ].map((p) => `\\b${p}\\b`).join("|"), "i");
 // Plain words that only count as a request when they are the whole reply, or how it ends
 const STOP_WORD = /\b(stop|cancel|quit|enough|later|silence|mute)\b/i;
+// While words are still being heard, any of these stops at once: the user's request matters more than
+// a sentence that happens to contain one. English, Hindi (Latin script) and Hindi (Devanagari).
+const STOP_NOW = /\b(stop|stopp?ed|cancel|quit|enough|busy|quiet|silence|shut up|bas|ruko|rukiye|band karo|chup)\b|(रुको|रुकिए|बस|बंद|चुप|स्टॉप)/i;
 const STOP_AT_END = /\b(stop|cancel|quit|enough)( it| now| please| this| that)?$/i;
 const SKIP = /\b(skip|pass|next question|next one|another question|move on)\b/i;
 const SKIP_AT_END = /\b(skip|skip (it|this|this one)|next question|pass)$/i;
@@ -205,9 +208,9 @@ const SKIP_AT_END = /\b(skip|skip (it|this|this one)|next question|pass)$/i;
 /**
  * A spoken reply that is a request rather than an answer: "stop" (stop asking for this run) or "skip"
  * (the next question). Pure.
- * - live: words still being heard (CogNexa may still be speaking, the user hasn't paused): only clear
- *   requests ("stop talking", "I'm busy", "I don't want to answer"…) count, so a reply that merely
- *   starts with "stop" isn't cut off.
+ * - live: words still being heard (CogNexa may still be speaking, the user hasn't paused): a clear
+ *   request, or any stop word ("stop", "cancel", "busy", "enough", "quiet", "bas", "ruko"…), stops at
+ *   once. CogNexa's own words are removed before this check while it is speaking (see VoiceQuestion).
  * - otherwise (the reply is complete): a clear request anywhere; a short reply that is a request
  *   ("stop", "cancel", "skip"); or a reply that ends with one ("…okay, stop").
  * A real answer that only mentions the word ("we should stop deforestation because…") stays an answer.
@@ -216,10 +219,19 @@ export function voiceIntent(text: string, opts: { live?: boolean } = {}): "stop"
   const t = (text || "").toLowerCase().replace(/[’]/g, "'").replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ").trim();
   if (!t) return null;
   if (STRONG_STOP.test(t)) return "stop";
-  if (opts.live) return null;
+  if (opts.live) return STOP_NOW.test(t) ? "stop" : null;
   const words = t.split(" ").length;
   if (words <= 5 && STOP_WORD.test(t)) return "stop";
   if (STOP_AT_END.test(t)) return "stop";
   if ((words <= 5 && SKIP.test(t)) || SKIP_AT_END.test(t)) return "skip";
   return null;
+}
+
+/**
+ * What the user said while CogNexa was speaking: the words heard minus the words CogNexa itself is
+ * saying (the microphone may pick up the speakers). Pure.
+ */
+export function userWords(heard: string, spoken: string): string {
+  const own = new Set((spoken || "").toLowerCase().replace(/[’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? []);
+  return ((heard || "").toLowerCase().replace(/[’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? []).filter((w) => !own.has(w)).join(" ");
 }

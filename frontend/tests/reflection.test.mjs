@@ -175,7 +175,11 @@ test("voice: stop is understood in long replies, at the end of a reply, and whil
   // while CogNexa is speaking or the user hasn't paused, only clear requests count
   assert.equal(voiceIntent("stop talking", { live: true }), "stop");
   assert.equal(voiceIntent("I'm busy", { live: true }), "stop");
-  assert.equal(voiceIntent("stop", { live: true }), null); // may still become "stop deforestation…"
+  // any stop word counts while still talking, in English or Hindi
+  for (const t of ["stop", "cancel", "okay enough", "I'm so busy", "quiet", "bas", "ruko yaar", "band karo", "रुको", "बस करो"]) {
+    assert.equal(voiceIntent(t, { live: true }), "stop", t);
+  }
+  assert.equal(voiceIntent("because shadowed craters hold water ice", { live: true }), null);
   assert.equal(voiceIntent("stop"), "stop");               // but as a whole reply it is a request
   // real answers that only mention the word stay answers
   for (const t of ["We should stop deforestation because the trees store carbon", "The rover had to stop at night to save power",
@@ -183,4 +187,13 @@ test("voice: stop is understood in long replies, at the end of a reply, and whil
     assert.equal(voiceIntent(t), null, t);
   }
   assert.equal(voiceIntent("I'm not sure, skip this one"), "skip");
+});
+
+test("voice: CogNexa's own words are ignored while it speaks; the user's stop is not", async () => {
+  const { userWords, voiceIntent } = await import("../lib/reflection-logic.ts");
+  const q = "What do you think keeps a busy beehive working together?";
+  assert.equal(userWords("what do you think keeps a busy beehive", q), "");                 // only its own voice
+  assert.equal(voiceIntent(userWords("what do you think keeps a busy beehive", q), { live: true }), null);
+  assert.equal(voiceIntent(userWords("what do you think keeps stop", q), { live: true }), "stop"); // the user said stop
+  assert.equal(voiceIntent(userWords("keeps a ruko", q), { live: true }), "stop");
 });

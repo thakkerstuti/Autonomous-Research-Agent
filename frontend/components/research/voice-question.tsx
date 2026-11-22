@@ -5,15 +5,16 @@
  * the answer is saved and the card moves on. Nothing is written on screen: what is happening is shown
  * by the voice bar (onPhase, onWord, onHeard), and the question is available to screen readers.
  *
- * "Stop" is heard at any moment:
- * - while CogNexa is still speaking (a listener for clear requests only, so its own voice can't set it
- *   off: a question that itself contains a stop phrase isn't interruptible);
- * - while the user is answering, before they pause (clear requests such as "stop talking", "I'm busy");
- * - when the reply is complete (the card also checks "stop", "cancel", "skip" there).
+ * "Stop" is heard at any moment, in English or Hindi ("stop", "cancel", "I'm busy", "enough", "bas", "ruko"…):
+ * - while CogNexa is still speaking: its own words are removed from what the microphone hears, so only
+ *   the user's words count;
+ * - while the user is answering, before they pause;
+ * - when the reply is complete (the card also checks "skip" there);
+ * - and the Escape key stops it too.
  */
 import { useEffect, useRef, useState } from "react";
 import { FATAL_ERRORS, listen, speak, type Listener } from "@/lib/voice";
-import { voiceIntent } from "@/lib/reflection-logic";
+import { userWords, voiceIntent } from "@/lib/reflection-logic";
 
 export type Phase = "speaking" | "listening" | "saving" | "blocked";
 
@@ -109,14 +110,14 @@ export function VoiceQuestion({
       });
     };
 
-    // While the question is being spoken: listen for clear requests to stop (and nothing else)
-    if (voiceIntent(question.text, { live: true }) !== "stop") {
-      commands = listen({
-        onHeard: (text) => { if (voiceIntent(text, { live: true }) === "stop") stopNow(); },
-        onDone: () => undefined,
-        onError: () => undefined, // the answer listener reports real problems
-      });
-    }
+    // While the question is being spoken: listen for a request to stop, ignoring CogNexa's own words
+    commands = listen({
+      onHeard: (text) => { if (voiceIntent(userWords(text, question.text), { live: true }) === "stop") stopNow(); },
+      onDone: () => undefined,
+      onError: () => undefined, // the answer listener reports real problems
+    });
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") stopNow(); };
+    window.addEventListener("keydown", onKey);
 
     const speech = speak(question.text, { onWord: () => handlers.current.onWord?.() });
     speech.done
@@ -141,6 +142,7 @@ export function VoiceQuestion({
 
     return () => {
       cancelled = true;
+      window.removeEventListener("keydown", onKey);
       clearTimeout(silence);
       clearTimeout(restart);
       speech.cancel();
